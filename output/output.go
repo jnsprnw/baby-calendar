@@ -70,7 +70,7 @@ func GenerateICalendar(results []models.ResultEntry, birthDate time.Time, name, 
 
 // CreateCachedResults erstellt ein CachedResults-Objekt mit den aktuellen Daten
 func GenerateJSONList(birth time.Time, results []models.ResultEntry, name string, excludedCategories []string, includeEmoji bool) models.CachedResultsJSON {
-	var resultsJSON []models.ResultEntryJSON
+	resultsJSON := make([]models.ResultEntryJSON, 0, len(results))
 
 	for _, result := range results {
 		resultsJSON = append(resultsJSON, models.ResultEntryJSON{

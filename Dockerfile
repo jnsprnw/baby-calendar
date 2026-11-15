@@ -15,8 +15,9 @@ RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o main .
 # Verwende ein minimales Alpine-Image für die Ausführung
 FROM alpine:3.24
 
-# Unprivilegierter Benutzer für die Ausführung
-RUN addgroup -S app && adduser -S -G app -H -h /app app
+# Unprivilegierter Benutzer mit fester UID/GID 10001 für die Ausführung.
+# Ein gemountetes Cache-Verzeichnis muss 10001:10001 gehören.
+RUN addgroup -S -g 10001 app && adduser -S -u 10001 -G app -H -h /app app
 
 WORKDIR /app
 

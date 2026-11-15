@@ -140,25 +140,25 @@ func handleCalendarRequest(w http.ResponseWriter, r *http.Request) {
 
 	dateNow := time.Now().Format("2006-01-02 15:04:05")
 
+	// Nur iCal-Abos werden gecacht. JSON dient nur der Vorschau im Frontend, das bei
+	// jeder Eingabe (z. B. jedem Buchstaben des Namens) neu anfragt; das würde den Cache
+	// mit Zwischenständen füllen. Die Berechnung selbst ist günstig.
+	useCache := format == "ical"
 	cachePath := cache.GenerateCacheFileName(birth, version, excludedCategories, cleanName, includeEmoji, format)
-	// fmt.Printf("Cache path: %s (Length: %d)\n", cachePath, len(cachePath))
 
-	// 3. Prüfen, ob bereits eine Cache-Datei für das aktuelle Datum existiert
-	cachedData, err := cache.LoadCachedData(cachePath)
-	if err == nil {
-		// Cache gefunden, direkt ausliefern
-		fmt.Printf("%s: Cache gefunden im Format %s.\n", dateNow, format)
-
-		// Content-Type setzen basierend auf Format
-		output.SetContentTypeByFormat(w, format)
-
-		// Daten aus dem Cache ausgeben
-		w.Write(cachedData)
-		return
+	// 3. Prüfen, ob bereits eine Cache-Datei existiert
+	if useCache {
+		if cachedData, err := cache.LoadCachedData(cachePath); err == nil {
+			// Cache gefunden, direkt ausliefern
+			fmt.Printf("%s: Cache gefunden im Format %s.\n", dateNow, format)
+			output.SetContentTypeByFormat(w, format)
+			w.Write(cachedData)
+			return
+		}
 	}
 
-	// 4. Keine Cache-Datei gefunden oder Fehler beim Laden - Neue Berechnung durchführen
-	fmt.Printf("%s: Kein gültiger Cache gefunden. Berechne neue Ergebnisse im Format %s.\n", dateNow, format)
+	// 4. Kein Cache (oder JSON-Vorschau) - Neue Berechnung durchführen
+	fmt.Printf("%s: Berechne neue Ergebnisse im Format %s.\n", dateNow, format)
 
 	// 6. Berechnung der neuen Daten durchführen
 	results := processor.CalculateResults(timePeriods, birth, excludedCategories)
@@ -185,9 +185,10 @@ func handleCalendarRequest(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Ergebnisse im Cache speichern
-	err = cache.SaveCachedData(cachePath, responseData)
-	if err != nil {
-		fmt.Printf("%s: Fehler beim Speichern im Cache im Format %s: %v\n", dateNow, format, err)
+	if useCache {
+		if err := cache.SaveCachedData(cachePath, responseData); err != nil {
+			fmt.Printf("%s: Fehler beim Speichern im Cache im Format %s: %v\n", dateNow, format, err)
+		}
 	}
 
 	// Content-Type setzen basierend auf Format
