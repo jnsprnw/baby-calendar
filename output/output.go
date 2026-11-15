@@ -55,12 +55,9 @@ func GenerateICalendar(results []models.ResultEntry, birthDate time.Time, name, 
 		event.SetDtStampTime(time.Now())
 		event.SetModifiedAt(time.Now())
 
-		startDate := eventDate.Format("20060102")
-		endDate := eventDate.AddDate(0, 0, 1).Format("20060102")
-
-		event.AddProperty("DTSTART", startDate)
-		event.AddProperty("DTSTART;VALUE=DATE", startDate)
-		event.AddProperty("DTEND;VALUE=DATE", endDate)
+		// Ganztägiges Ereignis: genau ein DTSTART und DTEND mit VALUE=DATE (RFC 5545)
+		event.SetAllDayStartAt(eventDate)
+		event.SetAllDayEndAt(eventDate.AddDate(0, 0, 1))
 		event.SetSummary(display.GetSummary(name, result.FormattedTimePeriod, includeEmoji, result.Emoji))
 		event.SetDescription(display.GetDescription(name, result.DaysBetween, birthDate))
 	}

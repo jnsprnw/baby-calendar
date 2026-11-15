@@ -43,7 +43,7 @@ func GetDescription(name string, DaysBetween int, birthDate time.Time) string {
 		if DaysBetween > 0 {
 			descriptions = append(descriptions, fmt.Sprintf("Das ist heute %d %s her.", DaysBetween, dayText))
 		} else {
-			descriptions = append(descriptions, fmt.Sprintf("Geburtstag!"))
+			descriptions = append(descriptions, "Geburtstag!")
 		}
 	}
 	return strings.Join(descriptions, "\n")

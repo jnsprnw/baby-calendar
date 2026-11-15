@@ -15,7 +15,7 @@ import (
 	"github.com/rs/cors"
 )
 
-const version = "0.2.10"
+const version = "0.3.0"
 const port = 8080
 
 // Erlaubter Bereich für Geburtsdaten
@@ -31,15 +31,13 @@ func main() {
 	// Sicherstellen, dass das Cache-Verzeichnis existiert
 	if err := cache.CreateCacheDir(); err != nil {
 		log.Fatal(err)
-		return
 	}
 
 	// Lade timePeriods einmalig beim Serverstart
 	var err error
 	timePeriods, err = processor.LoadTimePeriods("data/periods.json")
 	if err != nil {
-		fmt.Printf("Fehler beim Laden der Zeitperioden: %v\n", err)
-		return
+		log.Fatalf("Fehler beim Laden der Zeitperioden: %v", err)
 	}
 	fmt.Printf("%d Zeitperioden erfolgreich geladen\n", len(timePeriods))
 
@@ -115,37 +113,29 @@ func handleCalendarRequest(w http.ResponseWriter, r *http.Request) {
 		cleanName = cache.SanitizeName(name)
 	}
 
-	format := query.Get("format")
-	if format == "json" {
+	// Alles außer "json" wird als iCalendar ausgeliefert
+	format := "ical"
+	if query.Get("format") == "json" {
 		format = "json"
-	} else {
-		format = "ical"
 	}
 
-	var includeEmoji bool
-	if query.Has("emoji") {
-		includeEmoji = true
-	} else {
-		includeEmoji = false
-	}
+	includeEmoji := query.Has("emoji")
 
-	birth := time.Now()
-
-	var excludedCategories = getExcludedCategories(query)
+	excludedCategories := getExcludedCategories(query)
 
 	paramBirth := query.Get("birth")
-	if paramBirth != "" {
-		if parsedBirth, err := time.Parse("2006-01-02", paramBirth); err == nil {
-			if parsedBirth.Before(minBirth) || parsedBirth.After(maxBirth) {
-				http.Error(w, "Birth date out of supported range (1900-01-01 to 2100-12-31)", http.StatusBadRequest)
-				return
-			}
-			birth = parsedBirth
-		} else {
-			fmt.Println("Invalid birth date format. Using current date.")
-		}
-	} else {
-		fmt.Println("Birth parameter not provided. Using current date.")
+	if paramBirth == "" {
+		http.Error(w, "Missing required parameter 'birth' (YYYY-MM-DD)", http.StatusBadRequest)
+		return
+	}
+	birth, err := time.Parse("2006-01-02", paramBirth)
+	if err != nil {
+		http.Error(w, "Invalid birth date format. Use YYYY-MM-DD.", http.StatusBadRequest)
+		return
+	}
+	if birth.Before(minBirth) || birth.After(maxBirth) {
+		http.Error(w, "Birth date out of supported range (1900-01-01 to 2100-12-31)", http.StatusBadRequest)
+		return
 	}
 
 	dateNow := time.Now().Format("2006-01-02 15:04:05")
@@ -177,8 +167,7 @@ func handleCalendarRequest(w http.ResponseWriter, r *http.Request) {
 	// Je nach Format die Antwort generieren
 	var responseData []byte
 
-	switch format {
-	case "json":
+	if format == "json" {
 		// JSON-Antwort erstellen
 		cachedResults := output.GenerateJSONList(birth, results, cleanName, excludedCategories, includeEmoji)
 		responseData, err = json.MarshalIndent(cachedResults, "", "  ")
@@ -186,18 +175,13 @@ func handleCalendarRequest(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Error generating JSON response", http.StatusInternalServerError)
 			return
 		}
-
-	case "ical":
+	} else {
 		// iCalendar-Antwort erstellen
 		responseData, err = output.GenerateICalendar(results, birth, cleanName, version, includeEmoji)
 		if err != nil {
 			http.Error(w, "Error generating iCalendar", http.StatusInternalServerError)
 			return
 		}
-
-	default:
-		http.Error(w, "Unsupported format. Use 'json' or 'ical'.", http.StatusBadRequest)
-		return
 	}
 
 	// Ergebnisse im Cache speichern

@@ -13,13 +13,6 @@ import (
 
 // LoadTimePeriods lädt die Zeitperioden aus der JSON-Datei
 func LoadTimePeriods(filePath string) ([]models.TimePeriod, error) {
-	// Datei öffnen
-	jsonFile, err := os.Open(filePath)
-	if err != nil {
-		return nil, fmt.Errorf("Fehler beim Öffnen der Datei: %w", err)
-	}
-	defer jsonFile.Close()
-
 	// Datei lesen
 	byteValue, err := os.ReadFile(filePath)
 	if err != nil {
@@ -134,12 +127,24 @@ func FormatTimePeriod(years, months, weeks, days int) string {
 	return result
 }
 
+// daysBetween berechnet die Anzahl Kalendertage zwischen zwei Daten.
+// Nicht über time.Duration, da diese bei ~292 Jahren überläuft
+// (periods.json enthält Einträge bis weit über 1000 Jahre).
 func daysBetween(t1, t2 time.Time) int {
-	// Differenz in Nanosekunden
-	duration := t2.Sub(t1)
+	d1 := time.Date(t1.Year(), t1.Month(), t1.Day(), 0, 0, 0, 0, time.UTC)
+	d2 := time.Date(t2.Year(), t2.Month(), t2.Day(), 0, 0, 0, 0, time.UTC)
+	return int((d2.Unix() - d1.Unix()) / 86400)
+}
 
-	// Umrechnung in Tage (abgerundet)
-	return int(duration.Hours() / 24)
+// addYearsMonthsClamped addiert Jahre und Monate, ohne in den Folgemonat überzulaufen:
+// 31.01. + 1 Monat = 28./29.02. (statt 03.03. wie bei time.AddDate),
+// 29.02. + 1 Jahr = 28.02. (vgl. § 188 Abs. 3 BGB)
+func addYearsMonthsClamped(t time.Time, years, months int) time.Time {
+	firstOfTarget := time.Date(t.Year()+years, t.Month()+time.Month(months), 1, 0, 0, 0, 0, t.Location())
+	lastDay := firstOfTarget.AddDate(0, 1, -1).Day()
+	day := min(t.Day(), lastDay)
+	return time.Date(firstOfTarget.Year(), firstOfTarget.Month(), day,
+		t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), t.Location())
 }
 
 func checkOverlapInCategories(exclude, list []string) bool {
@@ -188,9 +193,8 @@ func CalculateResults(timePeriods []models.TimePeriod, birth time.Time, excluded
 		day := values[3]
 
 		// Addieren der Zeitwerte zum aktuellen Datum
-		resultDate := birth.
-			AddDate(year, month, day).
-			AddDate(0, 0, week*7) // Wochen in Tage umrechnen
+		resultDate := addYearsMonthsClamped(birth, year, month).
+			AddDate(0, 0, day+week*7) // Wochen in Tage umrechnen
 
 		// Ergebnis speichern
 		result := models.ResultEntry{
@@ -207,7 +211,7 @@ func CalculateResults(timePeriods []models.TimePeriod, birth time.Time, excluded
 	}
 	results = filterResultsAbove100(results, birth, excludedCategories)
 
-	sort.Slice(results, func(i, j int) bool {
+	sort.SliceStable(results, func(i, j int) bool {
 		return results[i].DaysBetween < results[j].DaysBetween
 	})
 	return results
