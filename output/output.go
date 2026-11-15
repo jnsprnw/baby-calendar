@@ -12,11 +12,12 @@ import (
 
 // Hilfsfunktion zum Setzen des Content-Type Headers
 func SetContentTypeByFormat(w http.ResponseWriter, format string) {
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	switch format {
 	case "json":
-		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	case "ical":
-		w.Header().Set("Content-Type", "text/calendar")
+		w.Header().Set("Content-Type", "text/calendar; charset=utf-8")
 		w.Header().Set("Content-Disposition", "attachment; filename=\"calendar.ics\"")
 	}
 }

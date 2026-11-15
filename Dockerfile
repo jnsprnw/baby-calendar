@@ -1,4 +1,4 @@
-FROM golang:1.21-alpine AS builder
+FROM golang:1.27-alpine AS builder
 
 WORKDIR /app
 
@@ -10,12 +10,15 @@ RUN go mod download
 COPY . .
 
 # Kompiliere die Anwendung
-RUN CGO_ENABLED=0 GOOS=linux go build -a -installsuffix cgo -o main .
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o main .
 
 # Verwende ein minimales Alpine-Image für die Ausführung
-FROM alpine:latest
+FROM alpine:3.24
 
-WORKDIR /root/
+# Unprivilegierter Benutzer für die Ausführung
+RUN addgroup -S app && adduser -S -G app -H -h /app app
+
+WORKDIR /app
 
 # Kopiere die kompilierte Anwendung
 COPY --from=builder /app/main .
@@ -23,8 +26,10 @@ COPY --from=builder /app/main .
 # Kopiere notwendige Daten und Konfigurationen
 COPY --from=builder /app/data ./data
 
-# Erstelle das Cache-Verzeichnis
-RUN mkdir -p /root/.cache && chmod 755 /root/.cache
+# Erstelle das Cache-Verzeichnis und übergebe es an den App-Benutzer
+RUN mkdir -p /app/.cache && chown app:app /app/.cache && chmod 700 /app/.cache
+
+USER app
 
 # Exponiere den Port, den deine App verwendet
 EXPOSE 8080

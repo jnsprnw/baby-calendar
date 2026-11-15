@@ -18,6 +18,12 @@ import (
 const version = "0.2.10"
 const port = 8080
 
+// Erlaubter Bereich für Geburtsdaten
+var (
+	minBirth = time.Date(1900, 1, 1, 0, 0, 0, 0, time.UTC)
+	maxBirth = time.Date(2100, 12, 31, 0, 0, 0, 0, time.UTC)
+)
+
 // Global verfügbare timePeriods - werden nur einmal beim Serverstart geladen
 var timePeriods []models.TimePeriod
 
@@ -45,8 +51,8 @@ func main() {
 			"https://*.observableusercontent.com",
 		},
 		AllowedMethods:   []string{"GET"},
-		AllowedHeaders:   []string{"Origin", "Content-Type", "Accept", "Authorization"},
-		AllowCredentials: true,
+		AllowedHeaders:   []string{"Origin", "Content-Type", "Accept"},
+		AllowCredentials: false,
 		Debug:            false,
 	})
 
@@ -55,7 +61,16 @@ func main() {
 	handler := c.Handler(http.DefaultServeMux)
 
 	fmt.Printf("Server läuft auf Port %d in der Version %s\n", port, version)
-	log.Fatal(http.ListenAndServe(":8080", handler))
+	server := &http.Server{
+		Addr:              fmt.Sprintf(":%d", port),
+		Handler:           handler,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    16 << 10,
+	}
+	log.Fatal(server.ListenAndServe())
 }
 
 func getExcludedCategories(query url.Values) []string {
@@ -121,6 +136,10 @@ func handleCalendarRequest(w http.ResponseWriter, r *http.Request) {
 	paramBirth := query.Get("birth")
 	if paramBirth != "" {
 		if parsedBirth, err := time.Parse("2006-01-02", paramBirth); err == nil {
+			if parsedBirth.Before(minBirth) || parsedBirth.After(maxBirth) {
+				http.Error(w, "Birth date out of supported range (1900-01-01 to 2100-12-31)", http.StatusBadRequest)
+				return
+			}
 			birth = parsedBirth
 		} else {
 			fmt.Println("Invalid birth date format. Using current date.")
@@ -129,7 +148,6 @@ func handleCalendarRequest(w http.ResponseWriter, r *http.Request) {
 		fmt.Println("Birth parameter not provided. Using current date.")
 	}
 
-	dateStr := birth.Format("2006-01-02")
 	dateNow := time.Now().Format("2006-01-02 15:04:05")
 
 	cachePath := cache.GenerateCacheFileName(birth, version, excludedCategories, cleanName, includeEmoji, format)
@@ -139,7 +157,7 @@ func handleCalendarRequest(w http.ResponseWriter, r *http.Request) {
 	cachedData, err := cache.LoadCachedData(cachePath)
 	if err == nil {
 		// Cache gefunden, direkt ausliefern
-		fmt.Printf("%s: Cache gefunden für %s im Format %s.\n", dateNow, dateStr, format)
+		fmt.Printf("%s: Cache gefunden im Format %s.\n", dateNow, format)
 
 		// Content-Type setzen basierend auf Format
 		output.SetContentTypeByFormat(w, format)
@@ -150,7 +168,7 @@ func handleCalendarRequest(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 4. Keine Cache-Datei gefunden oder Fehler beim Laden - Neue Berechnung durchführen
-	fmt.Printf("%s: Kein gültiger Cache gefunden. Berechne neue Ergebnisse für %s im Format %s.\n", dateNow, dateStr, format)
+	fmt.Printf("%s: Kein gültiger Cache gefunden. Berechne neue Ergebnisse im Format %s.\n", dateNow, format)
 
 	// 6. Berechnung der neuen Daten durchführen
 	results := processor.CalculateResults(timePeriods, birth, excludedCategories)
@@ -185,7 +203,7 @@ func handleCalendarRequest(w http.ResponseWriter, r *http.Request) {
 	// Ergebnisse im Cache speichern
 	err = cache.SaveCachedData(cachePath, responseData)
 	if err != nil {
-		fmt.Printf("%s:Fehler beim Speichern im Cache von %s im Format %s: %v\n", dateNow, dateStr, format, err)
+		fmt.Printf("%s: Fehler beim Speichern im Cache im Format %s: %v\n", dateNow, format, err)
 	}
 
 	// Content-Type setzen basierend auf Format
