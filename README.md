@@ -14,12 +14,19 @@ https://baby-calendar.jonasparnow.com/subscribe?birth=2025-04-21&name=Emil
 
 Diese URL generiert einen Kalender für ein Kind namens Emil mit Geburtsdatum am 21. April 2025.
 
+Mehrere Personen lassen sich in einem einzigen Kalender-Abo zusammenfassen:
+
+```
+https://baby-calendar.jonasparnow.com/subscribe?person=2025-04-21,Emil&person=2022-08-03,Mia
+```
+
 ### Parameter
 
-Die URL kann mit folgenden Parametern angepasst werden:
+Die URL kann mit folgenden Parametern angepasst werden (entweder `person` oder `birth` ist erforderlich; die übrigen Optionen gelten für alle Personen):
 
-- `birth`: Geburtsdatum im Format YYYY-MM-DD (erforderlich)
-- `name`: Name des Kindes (optional)
+- `person`: Geburtsdatum und Name im Format `YYYY-MM-DD,Name`, beliebig oft wiederholbar (maximal 10 Personen). Bei mehreren Personen ist der Name Pflicht.
+- `birth`: Geburtsdatum im Format YYYY-MM-DD (für eine einzelne Person, alternativ zu `person`)
+- `name`: Name des Kindes (optional, nur zusammen mit `birth`)
 - `include-birth`: Geburtstag anzeigen
 - `include-birthdays`: Geburtstage anzeigen
 - `exclude-first-year-weeks`: Wöchentliche Einträge im ersten Jahr ausblenden

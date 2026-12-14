@@ -66,3 +66,35 @@ func TestOneMonthEntry(t *testing.T) {
 		t.Errorf("got %s / %d days", r[0].FormattedDate, r[0].DaysBetween)
 	}
 }
+
+func TestCalculateResultsForPersons(t *testing.T) {
+	periods, err := LoadTimePeriods("../data/periods.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	emil := models.Person{Birth: date(2025, 4, 21), Name: "Emil"}
+	ida := models.Person{Birth: date(2025, 4, 21), Name: "Ida"} // Zwilling
+
+	single := CalculateResultsForPersons(periods, []models.Person{emil}, []string{})
+	plain := CalculateResults(periods, emil.Birth, []string{})
+	for i := range single {
+		if single[i].ResultId != plain[i].ResultId {
+			t.Fatalf("single person result id changed: %s != %s", single[i].ResultId, plain[i].ResultId)
+		}
+	}
+
+	both := CalculateResultsForPersons(periods, []models.Person{emil, ida}, []string{})
+	if len(both) != 2*len(plain) {
+		t.Fatalf("got %d results, want %d", len(both), 2*len(plain))
+	}
+	ids := make(map[string]bool, len(both))
+	for i, r := range both {
+		if ids[r.ResultId] {
+			t.Fatalf("duplicate result id %s", r.ResultId)
+		}
+		ids[r.ResultId] = true
+		if i > 0 && r.ResultDate.Before(both[i-1].ResultDate) {
+			t.Fatalf("results not sorted by date at %d", i)
+		}
+	}
+}

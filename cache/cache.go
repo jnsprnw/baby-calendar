@@ -1,6 +1,7 @@
 package cache
 
 import (
+	"baby-calendar/models"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -8,9 +9,9 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync/atomic"
-	"time"
 )
 
 // Standard-Cache-Verzeichnis, kann über die Umgebungsvariable CACHE_DIR überschrieben werden
@@ -31,19 +32,41 @@ var (
 	spaceRegex      = regexp.MustCompile(`\s+`)
 )
 
-func GenerateCacheFileName(date time.Time, version string, excludedCategories []string, name string, includeEmoji bool, format string) string {
+// GenerateCacheFileName erzeugt den Cache-Pfad. Die Personen müssen bereits kanonisch
+// sortiert sein (siehe SortPersons), damit die Reihenfolge in der URL keine Rolle spielt.
+// Für genau eine Person entspricht der Fingerprint dem bisherigen Format, damit
+// bestehende Cache-Dateien gültig bleiben.
+func GenerateCacheFileName(persons []models.Person, version string, excludedCategories []string, includeEmoji bool, format string) string {
+	dates := make([]string, len(persons))
+	names := make([]string, len(persons))
+	for i, p := range persons {
+		dates[i] = p.Birth.Format("2006-01-02")
+		names[i] = p.Name
+	}
 	// Alle Bestandteile eindeutig getrennt zusammenfügen und hashen:
 	// feste Dateinamenlänge, keine Kollisionen durch Zeichenersetzung, keine Klarnamen auf der Festplatte
 	fingerprint := strings.Join([]string{
-		date.Format("2006-01-02"),
+		strings.Join(dates, "\x01"),
 		version,
 		format,
 		strings.Join(excludedCategories, ","),
-		name,
+		strings.Join(names, "\x01"),
 		fmt.Sprintf("emoji=%t", includeEmoji),
 	}, "\x00")
 	sum := sha256.Sum256([]byte(fingerprint))
 	return filepath.Join(cacheDir, fmt.Sprintf("results_%s.%s", hex.EncodeToString(sum[:]), format))
+}
+
+// SortPersons liefert eine nach Geburtsdatum und Name sortierte Kopie (kanonische Reihenfolge für den Cache)
+func SortPersons(persons []models.Person) []models.Person {
+	sorted := slices.Clone(persons)
+	slices.SortStableFunc(sorted, func(a, b models.Person) int {
+		if c := a.Birth.Compare(b.Birth); c != 0 {
+			return c
+		}
+		return strings.Compare(a.Name, b.Name)
+	})
+	return sorted
 }
 
 func CreateCacheDir() error {

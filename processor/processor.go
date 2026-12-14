@@ -216,3 +216,28 @@ func CalculateResults(timePeriods []models.TimePeriod, birth time.Time, excluded
 	})
 	return results
 }
+
+// CalculateResultsForPersons berechnet die Einträge aller Personen und führt sie
+// nach Datum sortiert zusammen. Bei mehreren Personen wird die ResultId um den
+// Personenschlüssel ergänzt, damit IDs (und damit iCal-UIDs) eindeutig bleiben.
+// Bei genau einer Person bleiben die IDs unverändert, damit bestehende Abos stabil bleiben.
+func CalculateResultsForPersons(timePeriods []models.TimePeriod, persons []models.Person, excludedCategories []string) []models.ResultEntry {
+	multiple := len(persons) > 1
+	var all []models.ResultEntry
+	for _, person := range persons {
+		results := CalculateResults(timePeriods, person.Birth, excludedCategories)
+		for i := range results {
+			results[i].Person = person
+			if multiple {
+				results[i].ResultId = results[i].ResultId + "-" + person.Key()
+			}
+		}
+		all = append(all, results...)
+	}
+	if multiple {
+		sort.SliceStable(all, func(i, j int) bool {
+			return all[i].ResultDate.Before(all[j].ResultDate)
+		})
+	}
+	return all
+}

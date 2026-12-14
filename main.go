@@ -10,6 +10,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/rs/cors"
@@ -23,6 +24,9 @@ var (
 	minBirth = time.Date(1900, 1, 1, 0, 0, 0, 0, time.UTC)
 	maxBirth = time.Date(2100, 12, 31, 0, 0, 0, 0, time.UTC)
 )
+
+// Maximale Anzahl an Personen pro Kalender
+const maxPersons = 10
 
 // Global verfügbare timePeriods - werden nur einmal beim Serverstart geladen
 var timePeriods []models.TimePeriod
@@ -95,6 +99,65 @@ func getExcludedCategories(query url.Values) []string {
 	return excludedCategories
 }
 
+// parseBirth liest ein Geburtsdatum im Format YYYY-MM-DD und prüft den erlaubten Bereich
+func parseBirth(value string) (time.Time, error) {
+	birth, err := time.Parse("2006-01-02", value)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("Invalid birth date format %q. Use YYYY-MM-DD.", value)
+	}
+	if birth.Before(minBirth) || birth.After(maxBirth) {
+		return time.Time{}, fmt.Errorf("Birth date %s out of supported range (1900-01-01 to 2100-12-31)", value)
+	}
+	return birth, nil
+}
+
+// parsePersons liest die Personen aus der URL. Unterstützt werden zwei Formen:
+//   - mehrere Personen: person=YYYY-MM-DD,Name (wiederholbar, Name ab zwei Personen Pflicht)
+//   - eine Person (bisheriges Format): birth=YYYY-MM-DD&name=Name
+func parsePersons(query url.Values) ([]models.Person, error) {
+	values := query["person"]
+
+	if len(values) == 0 {
+		paramBirth := query.Get("birth")
+		if paramBirth == "" {
+			return nil, fmt.Errorf("Missing required parameter 'person' (YYYY-MM-DD,Name) or 'birth' (YYYY-MM-DD)")
+		}
+		birth, err := parseBirth(paramBirth)
+		if err != nil {
+			return nil, err
+		}
+		return []models.Person{{Birth: birth, Name: cache.SanitizeName(query.Get("name"))}}, nil
+	}
+
+	if query.Has("birth") || query.Has("name") {
+		return nil, fmt.Errorf("Use either 'person' or 'birth'/'name', not both")
+	}
+	if len(values) > maxPersons {
+		return nil, fmt.Errorf("Too many persons (maximum %d)", maxPersons)
+	}
+
+	persons := make([]models.Person, 0, len(values))
+	seen := make(map[string]bool, len(values))
+	for _, value := range values {
+		// Das Komma ist als Trenner sicher, da SanitizeName Kommas aus Namen entfernt
+		dateStr, name, _ := strings.Cut(value, ",")
+		birth, err := parseBirth(strings.TrimSpace(dateStr))
+		if err != nil {
+			return nil, err
+		}
+		person := models.Person{Birth: birth, Name: cache.SanitizeName(name)}
+		if len(values) > 1 && person.Name == "" {
+			return nil, fmt.Errorf("A name is required for each person when using multiple persons")
+		}
+		if seen[person.Key()] {
+			return nil, fmt.Errorf("Duplicate person %s", dateStr)
+		}
+		seen[person.Key()] = true
+		persons = append(persons, person)
+	}
+	return persons, nil
+}
+
 func handleCalendarRequest(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
@@ -102,16 +165,6 @@ func handleCalendarRequest(w http.ResponseWriter, r *http.Request) {
 	}
 
 	query := r.URL.Query()
-
-	var name string
-	if query.Has("name") {
-		// Parameter existiert (mit oder ohne Wert)
-		name = query.Get("name")
-	}
-	cleanName := ""
-	if name != "" {
-		cleanName = cache.SanitizeName(name)
-	}
 
 	// Alles außer "json" wird als iCalendar ausgeliefert
 	format := "ical"
@@ -123,20 +176,14 @@ func handleCalendarRequest(w http.ResponseWriter, r *http.Request) {
 
 	excludedCategories := getExcludedCategories(query)
 
-	paramBirth := query.Get("birth")
-	if paramBirth == "" {
-		http.Error(w, "Missing required parameter 'birth' (YYYY-MM-DD)", http.StatusBadRequest)
-		return
-	}
-	birth, err := time.Parse("2006-01-02", paramBirth)
+	persons, err := parsePersons(query)
 	if err != nil {
-		http.Error(w, "Invalid birth date format. Use YYYY-MM-DD.", http.StatusBadRequest)
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if birth.Before(minBirth) || birth.After(maxBirth) {
-		http.Error(w, "Birth date out of supported range (1900-01-01 to 2100-12-31)", http.StatusBadRequest)
-		return
-	}
+	// Kanonische Reihenfolge (älteste Person zuerst): gleicher Kalender und gleicher
+	// Cache-Eintrag, unabhängig von der Reihenfolge in der URL
+	persons = cache.SortPersons(persons)
 
 	dateNow := time.Now().Format("2006-01-02 15:04:05")
 
@@ -144,7 +191,7 @@ func handleCalendarRequest(w http.ResponseWriter, r *http.Request) {
 	// jeder Eingabe (z. B. jedem Buchstaben des Namens) neu anfragt; das würde den Cache
 	// mit Zwischenständen füllen. Die Berechnung selbst ist günstig.
 	useCache := format == "ical"
-	cachePath := cache.GenerateCacheFileName(birth, version, excludedCategories, cleanName, includeEmoji, format)
+	cachePath := cache.GenerateCacheFileName(persons, version, excludedCategories, includeEmoji, format)
 
 	// 3. Prüfen, ob bereits eine Cache-Datei existiert
 	if useCache {
@@ -161,7 +208,7 @@ func handleCalendarRequest(w http.ResponseWriter, r *http.Request) {
 	fmt.Printf("%s: Berechne neue Ergebnisse im Format %s.\n", dateNow, format)
 
 	// 6. Berechnung der neuen Daten durchführen
-	results := processor.CalculateResults(timePeriods, birth, excludedCategories)
+	results := processor.CalculateResultsForPersons(timePeriods, persons, excludedCategories)
 	// display.DisplayResults(results)
 
 	// Je nach Format die Antwort generieren
@@ -169,7 +216,7 @@ func handleCalendarRequest(w http.ResponseWriter, r *http.Request) {
 
 	if format == "json" {
 		// JSON-Antwort erstellen
-		cachedResults := output.GenerateJSONList(birth, results, cleanName, excludedCategories, includeEmoji)
+		cachedResults := output.GenerateJSONList(persons, results, excludedCategories, includeEmoji)
 		responseData, err = json.MarshalIndent(cachedResults, "", "  ")
 		if err != nil {
 			http.Error(w, "Error generating JSON response", http.StatusInternalServerError)
@@ -177,7 +224,7 @@ func handleCalendarRequest(w http.ResponseWriter, r *http.Request) {
 		}
 	} else {
 		// iCalendar-Antwort erstellen
-		responseData, err = output.GenerateICalendar(results, birth, cleanName, version, includeEmoji)
+		responseData, err = output.GenerateICalendar(results, persons, version, includeEmoji)
 		if err != nil {
 			http.Error(w, "Error generating iCalendar", http.StatusInternalServerError)
 			return
