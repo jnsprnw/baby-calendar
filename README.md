@@ -29,6 +29,7 @@ Die URL kann mit folgenden Parametern angepasst werden (entweder `person` oder `
 - `name`: Name des Kindes (optional, nur zusammen mit `birth`)
 - `include-birth`: Geburtstag anzeigen
 - `include-birthdays`: Geburtstage anzeigen
+- `only-birthdays`: Nur Geburtstage anzeigen (die Geburt selbst weiterhin über `include-birth`)
 - `exclude-first-year-weeks`: Wöchentliche Einträge im ersten Jahr ausblenden
 - `include-above-100`: Einträge über 100 Jahren anzeigen
 - `emoji`: Emojis in den Kalendereinträgen anzeigen

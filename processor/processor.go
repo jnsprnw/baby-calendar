@@ -177,11 +177,16 @@ func filterResultsAbove100(results []models.ResultEntry, birth time.Time, exclud
 	return filteredResults
 }
 
-// CalculateResults berechnet die Ergebnisdaten basierend auf den Zeitperioden und dem aktuellen Datum
-func CalculateResults(timePeriods []models.TimePeriod, birth time.Time, excludedCategories []string) []models.ResultEntry {
+// CalculateResults berechnet die Ergebnisdaten basierend auf den Zeitperioden und dem aktuellen Datum.
+// Ist onlyCategories nicht leer, werden nur Perioden mit mindestens einer dieser Kategorien berücksichtigt
+// (Positivfilter, da viele Perioden gar keine Kategorie haben und sich so nicht ausschließen lassen).
+func CalculateResults(timePeriods []models.TimePeriod, birth time.Time, excludedCategories, onlyCategories []string) []models.ResultEntry {
 	var results []models.ResultEntry
 	for _, period := range timePeriods {
 		if checkOverlapInCategories(excludedCategories, period.Categories) {
+			continue
+		}
+		if len(onlyCategories) > 0 && !checkOverlapInCategories(onlyCategories, period.Categories) {
 			continue
 		}
 
@@ -221,11 +226,11 @@ func CalculateResults(timePeriods []models.TimePeriod, birth time.Time, excluded
 // nach Datum sortiert zusammen. Bei mehreren Personen wird die ResultId um den
 // Personenschlüssel ergänzt, damit IDs (und damit iCal-UIDs) eindeutig bleiben.
 // Bei genau einer Person bleiben die IDs unverändert, damit bestehende Abos stabil bleiben.
-func CalculateResultsForPersons(timePeriods []models.TimePeriod, persons []models.Person, excludedCategories []string) []models.ResultEntry {
+func CalculateResultsForPersons(timePeriods []models.TimePeriod, persons []models.Person, excludedCategories, onlyCategories []string) []models.ResultEntry {
 	multiple := len(persons) > 1
 	var all []models.ResultEntry
 	for _, person := range persons {
-		results := CalculateResults(timePeriods, person.Birth, excludedCategories)
+		results := CalculateResults(timePeriods, person.Birth, excludedCategories, onlyCategories)
 		for i := range results {
 			results[i].Person = person
 			if multiple {

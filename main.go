@@ -10,6 +10,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -158,6 +159,15 @@ func parsePersons(query url.Values) ([]models.Person, error) {
 	return persons, nil
 }
 
+// getOnlyCategories liefert den Positivfilter. "only-birthdays" zeigt nur Geburtstage;
+// die Geburt selbst bleibt über "include-birth" steuerbar.
+func getOnlyCategories(query url.Values) []string {
+	if query.Has("only-birthdays") {
+		return []string{"birthday", "birth"}
+	}
+	return nil
+}
+
 func handleCalendarRequest(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
@@ -175,6 +185,11 @@ func handleCalendarRequest(w http.ResponseWriter, r *http.Request) {
 	includeEmoji := query.Has("emoji")
 
 	excludedCategories := getExcludedCategories(query)
+	onlyCategories := getOnlyCategories(query)
+	if len(onlyCategories) > 0 {
+		// "Nur Geburtstage" schließt die Geburtstage ein, auch ohne "include-birthdays"
+		excludedCategories = slices.DeleteFunc(excludedCategories, func(c string) bool { return c == "birthday" })
+	}
 
 	persons, err := parsePersons(query)
 	if err != nil {
@@ -191,7 +206,7 @@ func handleCalendarRequest(w http.ResponseWriter, r *http.Request) {
 	// jeder Eingabe (z. B. jedem Buchstaben des Namens) neu anfragt; das würde den Cache
 	// mit Zwischenständen füllen. Die Berechnung selbst ist günstig.
 	useCache := format == "ical"
-	cachePath := cache.GenerateCacheFileName(persons, version, excludedCategories, includeEmoji, format)
+	cachePath := cache.GenerateCacheFileName(persons, version, excludedCategories, onlyCategories, includeEmoji, format)
 
 	// 3. Prüfen, ob bereits eine Cache-Datei existiert
 	if useCache {
@@ -208,7 +223,7 @@ func handleCalendarRequest(w http.ResponseWriter, r *http.Request) {
 	fmt.Printf("%s: Berechne neue Ergebnisse im Format %s.\n", dateNow, format)
 
 	// 6. Berechnung der neuen Daten durchführen
-	results := processor.CalculateResultsForPersons(timePeriods, persons, excludedCategories)
+	results := processor.CalculateResultsForPersons(timePeriods, persons, excludedCategories, onlyCategories)
 	// display.DisplayResults(results)
 
 	// Je nach Format die Antwort generieren

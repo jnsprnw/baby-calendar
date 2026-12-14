@@ -36,7 +36,7 @@ var (
 // sortiert sein (siehe SortPersons), damit die Reihenfolge in der URL keine Rolle spielt.
 // Für genau eine Person entspricht der Fingerprint dem bisherigen Format, damit
 // bestehende Cache-Dateien gültig bleiben.
-func GenerateCacheFileName(persons []models.Person, version string, excludedCategories []string, includeEmoji bool, format string) string {
+func GenerateCacheFileName(persons []models.Person, version string, excludedCategories, onlyCategories []string, includeEmoji bool, format string) string {
 	dates := make([]string, len(persons))
 	names := make([]string, len(persons))
 	for i, p := range persons {
@@ -45,14 +45,19 @@ func GenerateCacheFileName(persons []models.Person, version string, excludedCate
 	}
 	// Alle Bestandteile eindeutig getrennt zusammenfügen und hashen:
 	// feste Dateinamenlänge, keine Kollisionen durch Zeichenersetzung, keine Klarnamen auf der Festplatte
-	fingerprint := strings.Join([]string{
+	parts := []string{
 		strings.Join(dates, "\x01"),
 		version,
 		format,
 		strings.Join(excludedCategories, ","),
 		strings.Join(names, "\x01"),
 		fmt.Sprintf("emoji=%t", includeEmoji),
-	}, "\x00")
+	}
+	// Nur anhängen, wenn gesetzt: bestehende Cache-Schlüssel bleiben unverändert
+	if len(onlyCategories) > 0 {
+		parts = append(parts, "only="+strings.Join(onlyCategories, ","))
+	}
+	fingerprint := strings.Join(parts, "\x00")
 	sum := sha256.Sum256([]byte(fingerprint))
 	return filepath.Join(cacheDir, fmt.Sprintf("results_%s.%s", hex.EncodeToString(sum[:]), format))
 }
